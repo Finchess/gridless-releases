@@ -1,0 +1,40 @@
+# Rebuilds the finches site when a release changes, so the version next to
+# "Download for Android" on /work/gridless matches the newest APK.
+#
+# Needs repository secrets (Settings > Secrets and variables > Actions):
+#   CF_DEPLOY_HOOK_MAIN  Cloudflare deploy hook for the main branch (live site)
+#   CF_DEPLOY_HOOK_DEV   optional, deploy hook for the dev branch (preview)
+# Each is the URL Cloudflare shows under Workers & Pages > finches >
+# Settings > Builds > Deploy Hooks. A missing secret is skipped.
+name: Rebuild finches site
+
+on:
+  release:
+    types: [published, edited, deleted]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Cloudflare builds
+        env:
+          MAIN: ${{ secrets.CF_DEPLOY_HOOK_MAIN }}
+          DEV: ${{ secrets.CF_DEPLOY_HOOK_DEV }}
+        run: |
+          sent=0
+          for name in MAIN DEV; do
+            url="${!name}"
+            if [ -z "$url" ]; then
+              echo "No CF_DEPLOY_HOOK_$name secret, skipping."
+              continue
+            fi
+            echo "Triggering the $name build"
+            curl -fsS --retry 3 --retry-delay 5 -X POST "$url" -o /dev/null
+            sent=$((sent + 1))
+          done
+          if [ "$sent" -eq 0 ]; then
+            echo "::warning::No deploy hook secrets are set, so nothing was rebuilt."
+          fi
